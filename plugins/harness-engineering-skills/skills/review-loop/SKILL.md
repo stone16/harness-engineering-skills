@@ -62,22 +62,25 @@ Invocation overrides take highest precedence.
 **IMPORTANT**: Run `preflight.sh` in a SINGLE bash call. This eliminates ~15 sequential tool calls.
 
 ```bash
-SKILL_DIR="${SKILL_BASE_DIR:-}"
-if [[ -z "$SKILL_DIR" || ! -x "$SKILL_DIR/scripts/preflight.sh" ]]; then
-  for candidate in \
-    "$(find ~/.claude/plugins/cache -path "*/review-loop" -type d 2>/dev/null | head -1)" \
-    "$(find ~/.claude/skills -path "*/review-loop" -type d 2>/dev/null | head -1)" \
-    "$(find ~/.codex/skills -path "*/review-loop" -type d 2>/dev/null | head -1)"; do
-    [[ -x "$candidate/scripts/preflight.sh" ]] && SKILL_DIR="$candidate" && break
-  done
-fi
+PREFLIGHT_SCRIPT=""
+for candidate in \
+  "${SKILL_DIR:-}" \
+  "${SKILL_BASE_DIR:-}" \
+  "$(find ~/.claude/plugins/cache -path "*/review-loop" -type d 2>/dev/null | head -1)" \
+  "$(find ~/.claude/skills -path "*/review-loop" -type d 2>/dev/null | head -1)" \
+  "$(find ~/.codex/skills -path "*/review-loop" -type d 2>/dev/null | head -1)"; do
+  if [[ -n "$candidate" && -x "$candidate/scripts/preflight.sh" ]]; then
+    PREFLIGHT_SCRIPT="$candidate/scripts/preflight.sh"
+    break
+  fi
+done
 
-if [[ -z "$SKILL_DIR" ]]; then
+if [[ -z "$PREFLIGHT_SCRIPT" ]]; then
   echo "Error: review-loop skill directory not found" >&2
   exit 1
 fi
 
-PREFLIGHT_OUTPUT="$($SKILL_DIR/scripts/preflight.sh \
+PREFLIGHT_OUTPUT="$("$PREFLIGHT_SCRIPT" \
   --peer {peer_reviewer} \
   --max-rounds {max_rounds} \
   --timeout {timeout_per_round} \
@@ -129,14 +132,15 @@ Fill [Template 1](references/prompt-templates.md#template-1-initial-review) with
 Determine the path to `peer-invoke.sh`. It is located relative to the skill's installed directory, NOT the project being reviewed:
 
 ```bash
-# Reuse the skill directory resolved during preflight.
+# Resolve the wrapper again when preflight ran in a separate shell.
 PEER_SCRIPT=""
 for candidate in \
-  "$SKILL_DIR/scripts/peer-invoke.sh" \
+  "${SKILL_DIR:+$SKILL_DIR/scripts/peer-invoke.sh}" \
+  "${SKILL_BASE_DIR:+$SKILL_BASE_DIR/scripts/peer-invoke.sh}" \
   "$(find ~/.claude/plugins/cache -path "*/review-loop/scripts/peer-invoke.sh" 2>/dev/null | head -1)" \
   "$(find ~/.claude/skills -path "*/review-loop/scripts/peer-invoke.sh" 2>/dev/null | head -1)" \
   "$(find ~/.codex/skills -path "*/review-loop/scripts/peer-invoke.sh" 2>/dev/null | head -1)"; do
-  [[ -x "$candidate" ]] && PEER_SCRIPT="$candidate" && break
+  [[ -n "$candidate" && -x "$candidate" ]] && PEER_SCRIPT="$candidate" && break
 done
 
 if [[ -z "$PEER_SCRIPT" ]]; then
@@ -145,7 +149,7 @@ if [[ -z "$PEER_SCRIPT" ]]; then
 fi
 ```
 
-`SKILL_DIR` comes from the preflight setup above. The fallback searches the plugin cache and skills directories.
+Both steps try `SKILL_DIR`, then `SKILL_BASE_DIR`, then the plugin cache and skills directories. In a new shell, pass the parsed preflight values `SESSION_DIR`, `PEER`, and `TIMEOUT` to the invocation.
 
 `peer-invoke.sh` is the shell compatibility wrapper. It runs the selected peer in the current repository directory. For Codex, it creates a temporary `CODEX_HOME` with a filtered config that keeps the selected provider and excludes source MCP and hook settings. It strips inherited `CODEX_API_KEY` by default. Reading existing Codex config requires Python 3.11+. For Claude, the wrapper uses JSON output mode. Both paths can record the peer session ID for reuse.
 
