@@ -6,9 +6,11 @@ description: Run a bounded cross-model peer review and fix loop, or report findi
 
 # Review Loop — Cross-LLM Iterative Code Review
 
-Spawns a peer reviewer (Codex, Claude, or Gemini) to independently review your code changes.
+Have a different model review the changes in an independent context.
 The host agent evaluates findings, implements accepted fixes, and re-submits for peer re-review.
 Iterates until both agents agree on the final code state.
+
+When applying the review protocol outside the bundled CLI workflow, prefer host-native multi-agent orchestration, MCP with an independent reviewer, or a direct session with a different model. Use the same [review prompts](references/prompt-templates.md) and [synthesis rules](references/synthesis-protocol.md), including a fresh final review. Use the steps below to run the bundled CLI compatibility workflow.
 
 **Key**: You (the human) do NOT need to participate. Watch progress via `.review-loop/<session>/rounds.json` and `summary.md`.
 
@@ -17,7 +19,7 @@ Iterates until both agents agree on the final code state.
 ## Prerequisites
 
 - **Required**: `git` CLI
-- **Peer (one of)**: `codex` CLI (`codex --version`), `claude` CLI (`claude --version`), or `gemini` CLI (`gemini --version`)
+- **Shell peer (one of)**: `codex`, `claude`, or `gemini` CLI. Verify the actual reviewer model after preflight, which may fall back to another installed CLI.
 - **Optional**: `gh` CLI (for PR scope detection)
 
 ## Configuration
@@ -158,7 +160,7 @@ fi
 
 > **Note**: `$SKILL_BASE_DIR` is set by Claude Code from the skill's metadata. The fallback searches the plugin cache and skills directories.
 
-`peer-invoke.sh` runs the selected peer in the current repository directory so it can read local files directly. For Codex, it also launches against an isolated temporary `CODEX_HOME` with no MCP servers, strips inherited `CODEX_API_KEY` by default, and records the peer session id for reuse in later rounds. For Claude, it uses JSON output mode and records the Claude session id for reuse.
+`peer-invoke.sh` is the shell compatibility wrapper. It runs the selected peer in the current repository directory. For Codex, it creates a temporary `CODEX_HOME` with a filtered config that keeps the selected provider and excludes source MCP and hook settings. It strips inherited `CODEX_API_KEY` by default. Reading existing Codex config requires Python 3.11+. For Claude, the wrapper uses JSON output mode. Both paths can record the peer session ID for reuse.
 
 Invoke:
 ```bash

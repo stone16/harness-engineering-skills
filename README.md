@@ -13,7 +13,7 @@ Stometa's public curated Claude Code skillset — a small, opinionated set of sk
 
 **What it is**: A Claude Code plugin with two engineering skills — `review-loop` (cross-model code review) and `harness` (multi-agent task orchestration). This repository is their public canonical source; changes are reviewed and released here.
 
-**What it does**: Coordinates a Plan → Generate → Evaluate → Retro pipeline with hard, engine-enforced constraints: two isolated sessions, a fresh sub-agent per checkpoint, an engine script as the sole gatekeeper, and a cross-vendor peer review before any PR lands.
+**What it does**: Coordinates a Plan → Generate → Evaluate → Retro pipeline with isolated planning and execution sessions, a fresh evaluator context per checkpoint, engine-enforced gates, and independent peer review.
 
 **What problems it solves**:
 
@@ -21,7 +21,17 @@ Stometa's public curated Claude Code skillset — a small, opinionated set of sk
 |---|---|---|
 | **Context drift** | Planning, coding, and review share one growing context — the model drifts further with each turn | Two-session split + fresh sub-agent per checkpoint (eigenbehavior reset) |
 | **Self-certification** | The LLM that wrote the code also judges whether it passes | Engine script rejects any `pass-checkpoint` where the evaluator session id matches a prior checkpoint in the same task |
-| **Echo-chamber review** | The same model reviews its own work and misses its own blind spots | `review-loop` enforces a different-vendor peer (Codex or Gemini) and runs a fresh-session final approval before closing |
+| **Echo-chamber review** | The same model reviews its own work and misses its own blind spots | Choose a different model for independent review and use a fresh session for final approval |
+
+## Minimal Harness
+
+As models become stronger, keep the Harness focused on three jobs.
+
+1. **Deterministic gates.** Run tests, builds, contract checks, and checks for explicit red lines such as scope or security constraints. Record the commands and results, and block advancement when a required gate fails.
+2. **Cross-model review.** Give a different model a fresh context, the exact diff or commit, and the acceptance criteria. Require findings with a location, impact, and evidence. Record how each finding was resolved, then ask a fresh reviewer to assess the final commit. Use the repository's [review prompt](plugins/harness-engineering-skills/skills/review-loop/references/prompt-templates.md) and [synthesis protocol](plugins/harness-engineering-skills/skills/review-loop/references/synthesis-protocol.md).
+3. **Context hygiene.** Start with a short “Where things live” table in the project's `AGENTS.md`. Point agents to canonical paths, rules, and verification commands. Update the map when those change, and keep planning, implementation, and review in separate contexts to limit drift.
+
+Prefer host-native multi-agent orchestration when it can dispatch the intended reviewer model in a fresh context. Use MCP when it can connect to an independent reviewer, or hand the same review brief to a different model directly. Native orchestration and MCP reduce the need to maintain local CLI flags, timeouts, and provider configuration across hosts. Each path still needs the review evidence and final verdict.
 
 ## Workflow at a glance
 
@@ -66,9 +76,7 @@ The model running each role is decoupled from the model hosting the session — 
 | **Spec Evaluator** | Claude (sub-agent or via `claude-agent-invoke.sh`) | Stable across hosts. |
 | **Generator** | Active host LLM (Claude or Codex) | Inherits the host. |
 | **Evaluator / E2E / Retro** | Claude (sub-agent or via `claude-agent-invoke.sh`) | Engine rejects same-context self-evaluation. |
-| **`review-loop` peer** (cross-model gate) | `codex` CLI **or** `gemini` CLI — allowlisted | Claude is **not** a peer here by design — same-vendor review would defeat the cross-model purpose. |
-
-> Heads-up on the peer allowlist: the bundled `review-loop` skill enforces `peer ∈ {codex, gemini}` in preflight. If Claude is hosting, the peer is naturally a different vendor; if Codex is hosting, picking `codex` still gives you a fresh isolated context (different `CODEX_HOME`, no MCP, stripped credentials), and `gemini` gives you a true cross-vendor read.
+| **`review-loop` peer** (cross-model gate) | Different reviewer model | The bundled shell path accepts `codex`, `claude`, or `gemini` and can fall back to another installed CLI. Verify the actual reviewer model. |
 
 ## What makes Harness different
 
@@ -76,7 +84,7 @@ The model running each role is decoupled from the model hosting the session — 
 |---|---|---|
 | **Context drift** | One growing context across plan → code → review | Two-session split + fresh sub-agent per checkpoint (eigenbehavior reset) |
 | **Self-certification** | LLM judges its own output | `harness-engine.sh` blocks `pass-checkpoint` until the latest `evaluation.md` has `verdict: PASS` **and** the evaluator session id was not reused by any prior checkpoint. The same self-certification gate applies to `pass-cohort`: cohort status (`passed` / `partial-pass`) is computed from per-CP `evaluation.md` verdicts and engine-side state, never from LLM claims about cohort completion. |
-| **Echo-chamber review** | Same model reviews itself | `review-loop` enforces a different-vendor peer (Codex or Gemini) and runs a **fresh-session final approval pass** so the closing verdict isn't biased by the iterative repair conversation |
+| **Echo-chamber review** | Same model reviews itself | The review protocol calls for a different reviewer model and a **fresh-session final approval pass** |
 | **Black-box state** | State implicit in chat history | All state on disk (`.harness/<task-id>/`, `git-state.json`), one engine script owns the phase machine, every transition is auditable |
 | **No memory across tasks** | Each task starts cold | Persistent `.harness/retro/` (git-tracked) accumulates error patterns, rule proposals, and skill defects — closes the cybernetic feedback loop |
 | **Tool-use bias** | Lock-in to one CLI / one vendor | Orchestrator host and review peer are independently swappable; the same engine and gates run on Claude Code or Codex |
@@ -85,11 +93,11 @@ The model running each role is decoupled from the model hosting the session — 
 
 ### `review-loop`
 
-Cross-LLM iterative code review. Spawns a peer reviewer (Codex CLI or Gemini CLI) to independently review your changes. Claude evaluates the peer's findings, implements accepted fixes, and re-submits until both sides agree on the final code state. The human doesn't need to participate — watch progress via `.review-loop/<session>/summary.md`.
+Cross-model iterative code review. The host evaluates independent findings, implements accepted fixes, and sends the updated changes for review. With the bundled CLI workflow, progress is recorded in `.review-loop/<session>/summary.md`.
 
 ### `harness`
 
-Cybernetics-based multi-agent orchestration for complex tasks. Coordinates a **Planner → Generator → Evaluator → Retro** pipeline with fresh sub-agents per checkpoint (drift prevention) and persistent retro learning across tasks. Recommended flow: Claude Code plans the spec (Session 1), Codex executes autonomously (Session 2), and `review-loop` (Codex or Gemini CLI as peer) provides the cross-model quality gate before PR.
+Multi-agent orchestration for complex tasks. Coordinates a **Planner → Generator → Evaluator → Retro** pipeline with fresh sub-agents per checkpoint and lessons recorded across tasks. The split-host workflow uses Claude Code to plan the spec, Codex to execute it, and independent review before PR.
 
 ## Install
 
@@ -107,7 +115,7 @@ claude plugin list | grep harness-engineering-skills
 ## Prerequisites
 
 - **Required**: `git`, `python3`, Claude Code with the [`superpowers`](https://github.com/anthropics/claude-code) plugin installed.
-- **Peer reviewer** (one of): [`codex` CLI](https://github.com/openai/codex) or [`gemini` CLI](https://github.com/google-gemini/gemini-cli) — only needed if you use `review-loop` or `harness`'s cross-model review.
+- **Shell compatibility path**. Install the chosen peer CLI (`codex`, `claude`, or `gemini`). Codex config filtering requires Python 3.11+ when a source `config.toml` exists.
 - **Optional**: `gh` CLI for PR-scoped review detection.
 
 ## Usage
@@ -122,7 +130,19 @@ Inside a Claude Code session, once the plugin is installed:
 
 Variants: `review loop with gemini`, `review loop, max 3 rounds`, `review loop for PR 42`, `review loop for commit abc123`.
 
-The peer reviewer is one of `codex` or `gemini` — set globally via `.review-loop/config.json` (`peer_reviewer`), or per-invocation. The loop iterates until peer and host reach `CONSENSUS`, then runs a fresh-session final approval pass before writing `summary.md`.
+For the bundled CLI workflow, set `peer_reviewer` to `codex`, `claude`, or `gemini` in the project's `.review-loop/config.json` or select it per invocation. The loop iterates until peer and host reach `CONSENSUS`, then runs a fresh-session final approval pass before writing `summary.md`.
+
+### Shell peer wrapper
+
+`peer-invoke.sh` is an optional compatibility layer for running a local peer CLI. From the repository under review, use the wrapper at its installed skill path.
+
+```bash
+bash /path/to/review-loop/scripts/peer-invoke.sh --peer codex \
+  --prompt-file prompt.md --output-file peer-output.md --timeout 600
+```
+
+- **macOS timeout.** The wrapper uses `timeout` or `gtimeout` when available. Homebrew's `brew install coreutils` provides `gtimeout`. The Bash fallback also passes the prompt on stdin and returns 124 on timeout.
+- **Non-default Codex provider.** Check `$CODEX_HOME/config.toml` (default `~/.codex/config.toml`) for the top-level `model_provider`, its matching `[model_providers.<name>]` table for a custom provider, and the credential mechanism it expects. If it uses `env_key`, verify that the named variable is available to the peer process. The wrapper copies the provider selection and matching table into a temporary config and strips inherited `CODEX_API_KEY` by default. Invalid TOML stops the wrapper before Codex starts.
 
 ### `harness` (orchestrated task)
 

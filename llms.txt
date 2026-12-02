@@ -8,8 +8,8 @@ This repository is the public canonical source for one Claude Code plugin, `harn
 
 ## Skills in this release
 
-- **review-loop** — Cross-LLM iterative code review. Spawns a peer reviewer (Codex CLI or Gemini CLI), evaluates its findings, implements accepted fixes, and re-submits until both sides converge. Runs autonomously; humans watch via `.review-loop/<session>/summary.md`. Install: `claude plugin install harness-engineering-skills@stometa` then invoke `/review-loop` inside Claude Code.
-- **harness** — Cybernetics-based multi-agent orchestration for complex tasks. Runs a Planner → Generator → Evaluator → Retro pipeline with fresh sub-agents per checkpoint to prevent drift, and persistent retro learning across tasks. Recommended flow: Claude Code plans the spec (Session 1); Codex executes autonomously (Session 2); the bundled `review-loop` skill (Codex or Gemini CLI as peer) provides the cross-model quality gate before PR. Install: same plugin as above; invoke `harness plan <task-id>`.
+- **review-loop** — Evidence-based, independent cross-model review with a fresh final review. Prefer host-native multi-agent orchestration, MCP, or a direct session with a different model for the review protocol. The bundled `/review-loop` CLI workflow records progress in `.review-loop/<session>/summary.md`.
+- **harness** — Multi-agent orchestration for complex tasks. Runs a Planner → Generator → Evaluator → Retro pipeline with fresh sub-agents per checkpoint and recorded lessons across tasks. Invoke `harness plan <task-id>`.
 
 ## Install
 
@@ -21,12 +21,12 @@ claude plugin install harness-engineering-skills@stometa
 ## Prerequisites
 
 - Required: `git`, `python3`, Claude Code with the `superpowers` plugin.
-- Peer reviewer (one of): `codex` CLI or `gemini` CLI — only needed when using `review-loop` or `harness`'s cross-model review gate.
+- Optional shell compatibility path: `codex`, `claude`, or `gemini` CLI. Codex config filtering requires Python 3.11+ when a source `config.toml` exists.
 - Optional: `gh` CLI for PR-scoped review detection.
 
 ## Positioning notes
 
-- This repo is not "claude-review-loop" anymore; `review-loop` is now one skill of several. The repo name is `harness-engineering-skills`.
+- Minimal Harness focuses on deterministic gates, cross-model review criteria and protocols, and context hygiene through the project `AGENTS.md` map and fresh agent contexts. [Minimal Harness](README.md#minimal-harness)
 - The marketplace name is `stometa`; the plugin name is `harness-engineering-skills`; together they become `harness-engineering-skills@stometa`.
 - License: Apache-2.0.
 

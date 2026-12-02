@@ -13,7 +13,7 @@ Stometa 对外公开的 Claude Code 精选技能集 —— 一套我们自己每
 
 **是什么**：Claude Code 插件，包含两个工程化技能——`review-loop`（跨模型代码审查）和 `harness`（多智能体任务编排）。本仓库是这两个 Skill 的 public canonical source，所有变更都在这里 review 与发布。
 
-**做什么**：把"规划 → 生成 → 评审 → 复盘"编排成受控制论（cybernetics）启发的流水线：上下文强制双会话隔离、每个 checkpoint 全新子智能体、引擎脚本持有状态与闸门、跨厂商 peer 评审。
+**做什么**：把规划 → 生成 → 评审 → 复盘串成一条流水线。规划与执行分开，每个 checkpoint 使用新的评审上下文，过关由引擎判定，代码由独立 peer 复审。
 
 **解决什么**：
 
@@ -21,7 +21,17 @@ Stometa 对外公开的 Claude Code 精选技能集 —— 一套我们自己每
 |------|------|----------------|
 | **上下文漂移** | 规划→编码→评审共用一个越积越长的上下文，模型越写越偏 | 双会话强制隔离 + 每 checkpoint 全新子智能体（eigenbehavior 重置） |
 | **自我盖章** | LLM 给自己的产出下结论，无法客观评判 | 引擎脚本拒绝 session id 重复的自评；evaluator 必须是独立进程 |
-| **回音壁评审** | 同一个模型自审自改，发现不了自身盲区 | `review-loop` 强制 peer 来自不同厂商（Codex / Gemini），终审用全新会话 |
+| **回音壁评审** | 同一个模型自审自改，容易漏掉自身盲区 | 换一个模型独立复审，终审用全新会话 |
+
+## 极简 Harness
+
+模型越强，Harness 越应该收敛到三件事。
+
+1. **确定性门禁。** 跑测试、构建、契约校验，以及范围和安全约束等红线检查。记录命令和结果，必跑项失败就停止推进。
+2. **跨模型复审。** 把准确的 diff 或 commit、验收标准交给另一个模型，用新上下文独立审查。每条 finding 给出位置、影响和证据，记录处理结果，再用全新会话审最终 commit。沿用仓库的[评审模板](plugins/harness-engineering-skills/skills/review-loop/references/prompt-templates.md)和[裁决协议](plugins/harness-engineering-skills/skills/review-loop/references/synthesis-protocol.md)。
+3. **上下文卫生。** 在项目 `AGENTS.md` 放一张短的 “Where things live” 地图表，指向权威路径、规则和验证命令。路径或规则变更时同步更新，规划、实现、评审分别开上下文，减少漂移。
+
+宿主能用新上下文派发指定模型时，优先用原生多 Agent 编排。能通过 MCP 接上独立评审者，就把同一份 brief 交过去，也可以直接开另一个模型会话。原生编排和 MCP 可以减少跨宿主维护 CLI 参数、超时和 provider 配置的成本。每条路径都要交回评审证据和终审裁决。
 
 ## 工作流总览
 
@@ -66,9 +76,7 @@ flowchart TB
 | **Spec Evaluator** | Claude（子智能体或通过 `claude-agent-invoke.sh`） | 跨宿主稳定不变。 |
 | **Generator** | 当前宿主 LLM（Claude 或 Codex） | 跟随宿主。 |
 | **Evaluator / E2E / Retro** | Claude（子智能体或通过 `claude-agent-invoke.sh`） | 引擎拒绝同上下文自评。 |
-| **`review-loop` peer**（跨模型闸门） | `codex` CLI **或** `gemini` CLI —— 白名单限定 | Claude **不**作为这里的 peer，这是有意为之 —— 同厂商互评违背"跨模型"初衷。 |
-
-> 关于 peer 白名单的提醒：`review-loop` 在 preflight 阶段强制 `peer ∈ {codex, gemini}`。如果宿主是 Claude，peer 自然是另一家厂商；如果宿主是 Codex，选 `codex` 也能拿到一个全新隔离的上下文（独立 `CODEX_HOME`、关闭 MCP、剥离凭证），选 `gemini` 则是真正的跨厂商交叉读。
+| **`review-loop` peer**（跨模型门禁） | 另一个评审模型 | 内置 Shell 路径支持 `codex`、`claude`、`gemini`，也可能回退到其他已安装的 CLI。确认实际运行的评审模型。 |
 
 ## 这套 Harness 与常见多智能体方案的差异
 
@@ -76,7 +84,7 @@ flowchart TB
 |---|---|---|
 | **上下文漂移** | 规划 → 编码 → 评审共用一个不断膨胀的上下文 | 双会话拆分 + 每个 checkpoint 全新子智能体（eigenbehavior 重置） |
 | **自我盖章** | LLM 给自己产出的代码下结论 | `harness-engine.sh` 在最新 `evaluation.md` 不是 `verdict: PASS`、且 evaluator session id 与历史 checkpoint 重复时，直接拒绝 `pass-checkpoint` |
-| **回音壁式评审** | 同模型自评自审 | `review-loop` 强制 peer 来自不同厂商（Codex 或 Gemini），并在最终通过前用**全新会话**做一次终审，避免被迭代修复中的对话偏置 |
+| **回音壁式评审** | 同模型自评自审 | 评审协议要求换模型独立复审，并在最终通过前用**全新会话**终审 |
 | **黑盒状态** | 状态隐式藏在聊天上下文里 | 全部状态落盘（`.harness/<task-id>/`、`git-state.json`），单一引擎脚本掌管阶段机，每次状态迁移都可审计 |
 | **任务间无记忆** | 每个任务从零开始 | 持久化的 `.harness/retro/`（纳入 git）累积错误模式、规则提案、技能缺陷 —— 闭合控制论反馈环 |
 | **工具锁定** | 强绑定单一 CLI / 单一厂商 | 编排宿主和评审 peer 各自可换；同一套引擎和闸门在 Claude Code 与 Codex 上都能跑 |
@@ -85,11 +93,11 @@ flowchart TB
 
 ### `review-loop`
 
-跨 LLM 的迭代式代码审查。调用一个同行审查者（Codex CLI 或 Gemini CLI）独立审查你的改动，Claude 评估对方的发现，采纳后实现修复并重新提交审查，直到双方对最终代码状态达成一致。审查过程不需要你参与，可以通过 `.review-loop/<session>/summary.md` 查看进展。
+跨模型的迭代式代码审查。宿主评估独立审查的 findings，修复采纳项，再把更新后的改动送审。走内置 CLI 流程时，可在 `.review-loop/<session>/summary.md` 查看进度。
 
 ### `harness`
 
-面向复杂任务的、基于控制论（cybernetics）的多智能体编排。它把任务驱动成一条 **Planner → Generator → Evaluator → Retro** 流水线，每个 checkpoint 使用全新的子智能体（防漂移），并跨任务持续沉淀复盘经验。推荐流程：Session 1 用 Claude Code 规划 spec，Session 2 用 Codex 自主执行，然后通过 `review-loop`（Codex 或 Gemini CLI 作为 peer）完成发 PR 前的跨模型质量门禁。
+面向复杂任务的多智能体编排。按 **Planner → Generator → Evaluator → Retro** 推进，每个 checkpoint 使用新的子智能体，跨任务保留复盘记录。双宿主流程由 Claude Code 规划 spec，Codex 执行，发 PR 前做独立复审。
 
 ## 安装
 
@@ -107,7 +115,7 @@ claude plugin list | grep harness-engineering-skills
 ## 前置条件
 
 - **必需**：`git`、`python3`，以及已安装 [`superpowers`](https://github.com/anthropics/claude-code) 插件的 Claude Code。
-- **同行审查者**（任选其一）：[`codex` CLI](https://github.com/openai/codex) 或 [`gemini` CLI](https://github.com/google-gemini/gemini-cli) —— 仅在使用 `review-loop` 或 `harness` 的跨模型审查时需要。
+- **Shell 兼容路径。** 按需安装 `codex`、`claude` 或 `gemini` CLI。Codex 源目录里有 `config.toml` 时，筛选配置需要 Python 3.11+。
 - **可选**：`gh` CLI，用于按 PR 范围检测审查上下文。
 
 ## 使用
@@ -122,7 +130,19 @@ claude plugin list | grep harness-engineering-skills
 
 变体：`review loop with gemini`、`review loop, max 3 rounds`、`review loop for PR 42`、`review loop for commit abc123`。
 
-Peer 评审者只能是 `codex` 或 `gemini` —— 通过 `.review-loop/config.json` 中的 `peer_reviewer` 全局配置，或在调用时按需覆盖。回路会持续迭代直到 peer 与宿主达成 `CONSENSUS`，再用一个全新会话做终审，最后才写入 `summary.md`。
+走内置 CLI 流程时，在项目的 `.review-loop/config.json` 中设置 `peer_reviewer` 为 `codex`、`claude` 或 `gemini`，也可以在调用时指定。Peer 与宿主达成 `CONSENSUS` 后，用全新会话终审，再写入 `summary.md`。
+
+### Shell peer wrapper
+
+`peer-invoke.sh` 是调用本地同行 CLI 的可选兼容层。在待审仓库中运行 skill 安装目录下的脚本。
+
+```bash
+bash /path/to/review-loop/scripts/peer-invoke.sh --peer codex \
+  --prompt-file prompt.md --output-file peer-output.md --timeout 600
+```
+
+- **macOS 超时。** 优先使用 `timeout` 或 `gtimeout`。Homebrew 的 `brew install coreutils` 提供 `gtimeout`。Bash fallback 同样从 stdin 传递 prompt，超时返回 124。
+- **Codex 非默认 provider。** 检查 `$CODEX_HOME/config.toml`（默认 `~/.codex/config.toml`）的顶层 `model_provider`、自定义 provider 对应的 `[model_providers.<name>]` 表，以及配置采用的认证方式。使用 `env_key` 时，确认对应的环境变量对 peer 进程可用。Wrapper 会把 provider 选择和对应表复制到临时配置，默认移除继承的 `CODEX_API_KEY`。TOML 解析失败会在启动 Codex 前报错。
 
 ### `harness`（编排任务）
 
