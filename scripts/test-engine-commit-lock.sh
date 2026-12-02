@@ -18,7 +18,7 @@ assert_contains() {
 source_engine_functions() {
   # Load helper functions/constants without executing the engine dispatch table.
   # shellcheck disable=SC1090
-  source <(sed '/^# ============ helpers end ============/,$d' "$engine")
+  source "$tmpdir/engine-helpers.sh"
 }
 
 setup_repo() {
@@ -166,6 +166,9 @@ assert_public_with_commit_lock_command() {
     }
   )
 }
+
+# Bash 3.2 on macOS cannot reliably source the process-substitution path.
+sed '/^# ============ helpers end ============/,$d' "$engine" > "$tmpdir/engine-helpers.sh"
 
 assert_read_config_emits_timeout
 assert_sequential_lock_acquire_release
