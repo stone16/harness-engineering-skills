@@ -61,7 +61,7 @@ else
   # Pure-bash fallback: run command in background, kill after TIMEOUT
   run_with_timeout() {
     local secs="$1"; shift
-    "$@" &
+    "$@" <&0 &
     local pid=$!
     ( sleep "$secs" && kill "$pid" 2>/dev/null ) &
     local watcher=$!
@@ -132,10 +132,63 @@ prepare_minimal_codex_home() {
 
   {
     if [[ -f "$source_config" ]]; then
-      awk '
-        /^\[/ { exit }
-        /^[[:space:]]*(model|model_reasoning_effort|model_reasoning_summary|model_verbosity|network_access|service_tier)[[:space:]]*=/ { print }
-      ' "$source_config"
+      python3 - "$source_config" <<'PY' || return 1
+import json
+import sys
+from datetime import date, time
+
+try:
+    import tomllib
+except ImportError:
+    sys.exit("Error: Reading Codex config requires Python 3.11 or newer")
+
+try:
+    with open(sys.argv[1], "rb") as source:
+        config = tomllib.load(source)
+except (OSError, ValueError):
+    # Parser diagnostics may contain configuration values.
+    sys.exit("Error: Cannot parse Codex config. Check that it is readable and valid TOML.")
+
+
+def toml_string(value):
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", r"\u007f")
+
+
+def toml_value(value):
+    if isinstance(value, str):
+        return toml_string(value)
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, list):
+        return "[" + ", ".join(map(toml_value, value)) + "]"
+    if isinstance(value, dict):
+        entries = (f"{toml_string(key)} = {toml_value(item)}" for key, item in value.items())
+        return "{ " + ", ".join(entries) + " }"
+    if isinstance(value, (date, time)):
+        return value.isoformat()
+    return str(value)
+
+
+provider_config = None
+if "model_provider" in config:
+    provider = config["model_provider"]
+    providers = config.get("model_providers", {})
+    if not isinstance(provider, str) or not provider or not isinstance(providers, dict):
+        sys.exit("Error: Invalid Codex model provider configuration")
+    provider_config = providers.get(provider)
+    if provider_config is not None and not isinstance(provider_config, dict):
+        sys.exit("Error: Selected Codex model provider must be a table")
+
+for key in ("model", "model_provider", "model_reasoning_effort", "model_reasoning_summary",
+            "model_verbosity", "network_access", "service_tier"):
+    if key in config:
+        print(f"{key} = {toml_value(config[key])}")
+
+if provider_config is not None:
+    print(f"\n[model_providers.{toml_string(provider)}]")
+    for key, value in provider_config.items():
+        print(f"{toml_string(key)} = {toml_value(value)}")
+PY
     fi
     printf '\n[projects."%s"]\n' "$escaped_repo_root"
     printf 'trust_level = "trusted"\n'
@@ -226,7 +279,7 @@ PY
 case "$PEER" in
   codex)
     command -v codex &>/dev/null || { echo "Error: codex CLI not found. Install: npm i -g @openai/codex" >&2; exit 1; }
-    prepare_minimal_codex_home
+    prepare_minimal_codex_home || exit 1
     RUN_LOG="$(mktemp "${TMPDIR:-/tmp}/review-loop-codex-log.XXXXXX")"
     cd "$REPO_ROOT" || exit 1
 
