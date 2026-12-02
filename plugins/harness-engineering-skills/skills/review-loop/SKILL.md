@@ -105,7 +105,7 @@ Pass user invocation-time overrides as CLI args — they take highest precedence
 ### Parse preflight output
 
 The script outputs key-value pairs. Extract:
-- `SESSION_DIR`, `SESSION_ID`, `PEER`, `SCOPE`, `BASE_BRANCH`, `REPO_ROOT`, etc.
+- `SESSION_DIR`, `SESSION_ID`, `PEER`, `TIMEOUT`, `SCOPE`, `BASE_BRANCH`, `REPO_ROOT`, etc.
 - `TARGET_FILES_B64_START...TARGET_FILES_B64_END` — base64-encoded newline-separated file list
 - `PROJECT_B64_START...PROJECT_B64_END` — base64-encoded project context
 
@@ -129,11 +129,10 @@ Fill [Template 1](references/prompt-templates.md#template-1-initial-review) with
 Determine the path to `peer-invoke.sh`. It is located relative to the skill's installed directory, NOT the project being reviewed:
 
 ```bash
-# The skill's base directory is provided by Claude Code at invocation time.
-# Look for it in the plugin cache or fall back to common install paths.
+# Reuse the skill directory resolved during preflight.
 PEER_SCRIPT=""
 for candidate in \
-  "$SKILL_BASE_DIR/scripts/peer-invoke.sh" \
+  "$SKILL_DIR/scripts/peer-invoke.sh" \
   "$(find ~/.claude/plugins/cache -path "*/review-loop/scripts/peer-invoke.sh" 2>/dev/null | head -1)" \
   "$(find ~/.claude/skills -path "*/review-loop/scripts/peer-invoke.sh" 2>/dev/null | head -1)" \
   "$(find ~/.codex/skills -path "*/review-loop/scripts/peer-invoke.sh" 2>/dev/null | head -1)"; do
@@ -146,18 +145,19 @@ if [[ -z "$PEER_SCRIPT" ]]; then
 fi
 ```
 
-> **Note**: `$SKILL_BASE_DIR` is set by Claude Code from the skill's metadata. The fallback searches the plugin cache and skills directories.
+`SKILL_DIR` comes from the preflight setup above. The fallback searches the plugin cache and skills directories.
 
 `peer-invoke.sh` is the shell compatibility wrapper. It runs the selected peer in the current repository directory. For Codex, it creates a temporary `CODEX_HOME` with a filtered config that keeps the selected provider and excludes source MCP and hook settings. It strips inherited `CODEX_API_KEY` by default. Reading existing Codex config requires Python 3.11+. For Claude, the wrapper uses JSON output mode. Both paths can record the peer session ID for reuse.
 
-Invoke:
+Invoke with the resolved `PEER` and `TIMEOUT` from preflight:
+
 ```bash
-$PEER_SCRIPT \
-  --peer {peer_reviewer} \
-  --prompt-file "$PROMPT_FILE" \
+"$PEER_SCRIPT" \
+  --peer "$PEER" \
+  --prompt-file "$SESSION_DIR/peer-output/round-1-prompt.md" \
   --output-file "$SESSION_DIR/peer-output/round-1-raw.txt" \
   --session-id-file "$SESSION_DIR/peer-output/peer-session-id.txt" \
-  --timeout {timeout_per_round}
+  --timeout "$TIMEOUT"
 ```
 
 ### Step 1.4: Parse peer output

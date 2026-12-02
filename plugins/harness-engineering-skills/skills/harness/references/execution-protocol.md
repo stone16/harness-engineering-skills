@@ -296,7 +296,7 @@ Before each operation, validate the transition is legal:
 $ENGINE validate-transition --task-id <id> <target-command>
 ```
 
-If `TRANSITION_DENIED`, fix the issue autonomously. Only inform the user if the fix requires human input per the exhaustive list above.
+If `TRANSITION_DENIED`, fix the issue autonomously. Only inform the user if the fix requires human input as described in [Escalation](#escalation).
 
 ### Git State Tracking
 
@@ -343,12 +343,12 @@ $ENGINE abort --task-id <id> [--checkpoint <NN>]
 | Evaluator timeout | Retry once, then REVIEW for human |
 | Git failure | Attempt auto-recovery; only pause for user if unrecoverable |
 | Sub-agent crash | Spawn fresh agent, retry iteration (autonomous) |
-| Max iterations | Escalate to human with context (this IS in the exhaustive pause list) |
-| E2E fails after retries | Escalate with integration analysis (this IS in the exhaustive pause list) |
-| Full-verify fails after retries | Escalate to human with verification-report.md (this IS in the exhaustive pause list) |
+| Max iterations | Escalate to human with context |
+| E2E fails after retries | Escalate with integration analysis |
+| Full-verify fails after retries | Escalate to human with verification-report.md |
 | User abort | Run abort flow above |
 
-**Escalation note:** Escalation to human is rare — it only occurs for the scenarios listed in the Autonomous Execution Principle section above.
+See [Escalation](#escalation) for when to involve the user.
 
 ## Generator Rule Conflict Handling
 
