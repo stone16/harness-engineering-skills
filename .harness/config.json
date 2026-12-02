@@ -7,5 +7,5 @@
   "auto_retro": true,
   "skip_full_verify": true,
   "coverage_threshold": 0,
-  "notes": "This repo is a packaging/documentation project — no runtime test suite. skip_full_verify=true and coverage_threshold=0 are intentional overrides. Structural verification is done via shell-based acceptance criteria per checkpoint and a smoke-test E2E phase."
+  "notes": "This repository uses shell integration fixtures and protocol contract checks. Run the suite documented in scripts/README.md for repository changes. The bundled full-verify discovery and coverage percentage are disabled for this project."
 }
