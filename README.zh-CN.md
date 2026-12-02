@@ -11,17 +11,7 @@ Stometa 对外公开的 Claude Code 精选技能集 —— 一套我们自己每
 
 ## 一眼看清
 
-**是什么**：Claude Code 插件，包含两个工程化技能——`review-loop`（跨模型代码审查）和 `harness`（多智能体任务编排）。本仓库是这两个 Skill 的 public canonical source，所有变更都在这里 review 与发布。
-
-**做什么**：把规划 → 生成 → 评审 → 复盘串成一条流水线。规划与执行分开，每个 checkpoint 使用新的评审上下文，过关由引擎判定，代码由独立 peer 复审。
-
-**解决什么**：
-
-| 痛点 | 现象 | Harness 的解法 |
-|------|------|----------------|
-| **上下文漂移** | 规划→编码→评审共用一个越积越长的上下文，模型越写越偏 | 双会话强制隔离 + 每 checkpoint 全新子智能体（eigenbehavior 重置） |
-| **自我盖章** | LLM 给自己的产出下结论，无法客观评判 | 引擎脚本拒绝 session id 重复的自评；evaluator 必须是独立进程 |
-| **回音壁评审** | 同一个模型自审自改，容易漏掉自身盲区 | 换一个模型独立复审，终审用全新会话 |
+`harness-engineering-skills` plugin 包含两个工作流。`harness` 管实现门禁，`review-loop` 管独立复审。
 
 ## 极简 Harness
 
@@ -32,6 +22,8 @@ Stometa 对外公开的 Claude Code 精选技能集 —— 一套我们自己每
 3. **上下文卫生。** 在项目 `AGENTS.md` 放一张短的 “Where things live” 地图表，指向权威路径、规则和验证命令。路径或规则变更时同步更新，规划、实现、评审分别开上下文，减少漂移。
 
 宿主能用新上下文派发指定模型时，优先用原生多 Agent 编排。能通过 MCP 接上独立评审者，就把同一份 brief 交过去，也可以直接开另一个模型会话。原生编排和 MCP 可以减少跨宿主维护 CLI 参数、超时和 provider 配置的成本。每条路径都要交回评审证据和终审裁决。
+
+只有最终 commit 的必需门禁通过、独立复审确认无 blocker，才标记 READY。新增抽象或流程要对应当前需求或已验证的问题。
 
 ## 工作流总览
 
@@ -49,7 +41,7 @@ flowchart TB
     subgraph E["② 执行阶段  ·  Session 2（每 Checkpoint 独立）"]
         direction TB
         GN["生成者\n独立子智能体"] <-->|"实现 ↔ 验证"| EV["评审者\n独立子智能体"]
-        EV -->|"全部 CP 通过"| RL["跨模型同行评审\nCodex ∣ Gemini"]
+        EV -->|"全部 CP 通过"| RL["跨模型同行评审\n独立模型"]
     end
 
     PR[/"PR 合入"/]
@@ -73,9 +65,9 @@ flowchart TB
 | 角色 | 由谁扮演 | 说明 |
 |---|---|---|
 | **编排宿主**（Session 1 + 2） | Claude Code CLI **或** Codex CLI | 对称可换。推荐拆法：Session 1 用 Claude Code，Session 2 用 Codex。 |
-| **Spec Evaluator** | Claude（子智能体或通过 `claude-agent-invoke.sh`） | 跨宿主稳定不变。 |
+| **Spec Evaluator** | 独立 spec reviewer | 优先原生调度，Shell 适配器运行 Claude。 |
 | **Generator** | 当前宿主 LLM（Claude 或 Codex） | 跟随宿主。 |
-| **Evaluator / E2E / Retro** | Claude（子智能体或通过 `claude-agent-invoke.sh`） | 引擎拒绝同上下文自评。 |
+| **Evaluator / E2E / Retro** | 隔离的 agent | Checkpoint gate 核验 Evaluator session 证据。 |
 | **`review-loop` peer**（跨模型门禁） | 另一个评审模型 | 内置 Shell 路径支持 `codex`、`claude`、`gemini`，也可能回退到其他已安装的 CLI。确认实际运行的评审模型。 |
 
 ## 这套 Harness 与常见多智能体方案的差异

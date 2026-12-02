@@ -1,20 +1,21 @@
 ---
 name: review-loop
 version: 1.4.0
-description: Run a bounded cross-model peer review and fix loop, or report findings in read-only mode.
+description: Review a bounded diff with an independent model. Use when reviewing code or protocols, iterating on fixes, or collecting read-only findings. Not for task orchestration.
 ---
 
 # Review Loop — Cross-LLM Iterative Code Review
 
-Have a different model review the changes in an independent context.
-The host agent evaluates findings, implements accepted fixes, and re-submits for peer re-review.
-Iterates until both agents agree on the final code state.
+## Independent review
 
-When applying the review protocol outside the bundled CLI workflow, prefer host-native multi-agent orchestration, MCP with an independent reviewer, or a direct session with a different model. Use the same [review prompts](references/prompt-templates.md) and [synthesis rules](references/synthesis-protocol.md), including a fresh final review. Use the steps below to run the bundled CLI compatibility workflow.
+1. Pin the base and reviewed head or commit, target files, acceptance criteria, and deterministic gate results. Give a different model a fresh context using host-native multi-agent dispatch, MCP, or a direct session. Use [Template 1](references/prompt-templates.md) for the initial brief.
+2. Evaluate each finding by location, impact, and evidence. Ask what current requirement or verified failure warrants the proposed change. Use the [synthesis protocol](references/synthesis-protocol.md) for acceptance, rejection evidence, and escalation. In report-only mode, record findings without modifying the workspace.
+3. Recheck accepted fixes with repository gates and use Template 2 for peer re-review. Give a fresh reviewer the final revision and Template 3. Mark the handoff READY only when required gates passed on that revision and the independent final verdict confirms consensus with no open blockers. Record unresolved items and missing evidence explicitly.
+4. For a Harness run, retain the [log schema](references/log-schema.md), the completion artifacts and latest link expected by the engine. READY is a handoff judgment. Use the existing session statuses in machine-readable output.
 
-**Key**: You (the human) do NOT need to participate. Watch progress via `.review-loop/<session>/rounds.json` and `summary.md`.
+## Shell compatibility workflow
 
-**Compatibility note**: `rounds.json` keeps the historical field name `claude_actions` for backward compatibility. In Codex-hosted runs, that field still stores the host agent's decisions and code changes.
+Use the steps below when invoking a peer through a local CLI. The historical `claude_actions` field records host decisions even when Codex hosts.
 
 ## Prerequisites
 
@@ -121,20 +122,7 @@ Review Loop starting: {scope} ({detail}) → peer: {peer}, max: {max_rounds} rou
 
 ### Build the initial review prompt
 
-Use **Template 1** from [prompt-templates.md](references/prompt-templates.md) as a stable prompt contract.
-Do NOT rewrite the prompt body each run. Only fill the small runtime fields:
-- `repo_root`
-- `scope_type` / `scope_detail`
-- `target_files`
-- a short `project_description`
-- a compact `project_context` snippet when needed
-
-Do NOT embed the full diff. Do NOT paste large sections of `CLAUDE.md` or README into the prompt. Round 1 should be a static template plus a lightweight runtime brief so prompt assembly stays cheap and consistent.
-Write the completed prompt to:
-
-```bash
-PROMPT_FILE="$SESSION_DIR/peer-output/round-1-prompt.md"
-```
+Fill [Template 1](references/prompt-templates.md#template-1-initial-review) with the scope, target files, and a short context brief. Let the shell peer inspect the local diff. Write `$SESSION_DIR/peer-output/round-1-prompt.md`.
 
 ### Step 1.3: Invoke peer reviewer
 
@@ -296,10 +284,7 @@ Then loop back to Step 2.1 with the updated findings list.
 When the review scope targets documentation or protocol files — defined as
 any `.md` file under a skill's `references/`, `agents/`, or a repo-level
 `dotfiles/` directory — fresh-final consensus (Step 3.2) is **load-bearing
-and non-optional**. Historical evidence: on PR #42 the `codex-mode.md` ↔
-`planning-protocol.md` escalation-rule contradiction (`rFinal.f1`) was
-caught only by fresh-final; resumed-session rounds had converged on
-CONSENSUS while the bug was still shipping.
+and non-optional**.
 
 Operational implications:
 
@@ -316,15 +301,7 @@ Operational implications:
 
 ### Step 3.1: Build final consensus prompt
 
-Use **Template 3** from [prompt-templates.md](references/prompt-templates.md).
-Keep the template body fixed and fill only:
-- `repo_root`
-- `final_target_files`
-- `resolution_table_rows`
-
-This is the quality gate. Always run it in a fresh peer session, even if earlier re-review rounds reused the same Codex session.
-
-Write to `$SESSION_DIR/peer-output/final-consensus-prompt.md`.
+Fill [Template 3](references/prompt-templates.md#template-3-final-consensus-check) and write `$SESSION_DIR/peer-output/final-consensus-prompt.md`.
 
 ### Step 3.2: Invoke peer for final consensus in a fresh session
 

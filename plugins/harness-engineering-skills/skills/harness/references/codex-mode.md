@@ -4,9 +4,9 @@ Use this reference when Codex is the orchestrator. The pipeline (Planning → Ch
 
 ## Runtime Model
 
-- Codex acts as the Orchestrator and local implementer (Generator role within checkpoints).
+- Codex acts as Orchestrator and can dispatch a fresh Generator through the host runtime.
 - `harness-engine.sh` remains the single source of truth for task state, checkpoints, and phase gates — same engine, same commands, same phase machine.
-- Sub-agent roles (Spec Evaluator, Convention Scout, Evaluator, Retro) are dispatched via `claude-agent-invoke.sh` to a Claude CLI process. Any CLI that accepts a prompt and returns structured output can fill these roles.
+- Prefer native role dispatch. The shell compatibility path uses `claude-agent-invoke.sh` for the Spec Evaluator, Convention Scout, Evaluator, and Retro. Both paths must produce the same artifacts and real session identifiers.
 - `review-loop` can use any available peer (`codex`, `claude`, or `gemini`) — the choice is a config option, not an architectural constraint.
 
 > **Symmetry**: The role assignments are interchangeable. Just as Codex can host with Claude sub-agents, Claude Code can host with Codex as the review-loop peer. This document covers the Codex-as-host configuration.
@@ -53,9 +53,8 @@ HARNESS_GENERATOR_MODE=main-session-fallback
 The explicit fallback rules:
 
 - **Reviewer agents** (Spec Evaluator, Convention Scout, Evaluator, Retro) —
-  when `claude-agent-invoke.sh` plus the target agent definition are available,
-  use them. When missing, unavailable, or returning a tooling/runtime error
-  before the agent can produce the required artifact, stop at the relevant
+  use native dispatch or the shell adapter with the target role definition. If
+  neither path can produce the required artifact, stop at the relevant
   protocol gate and record `HARNESS_SUBAGENT_MODE=main-session-fallback`
   rather than silently self-evaluating. Source: issue #14.
 - **Generator** (per-checkpoint implementation) — when the Codex sub-agent
@@ -90,7 +89,7 @@ lost.
 4. Write `.harness/<task-id>/spec.md` in the normal Harness format. **After this step,
    the remainder of planning is autonomous** — see the "Post-Brainstorming Autonomy"
    section in [planning-protocol.md](planning-protocol.md).
-5. For each spec-review round, invoke Claude as the spec reviewer (fresh each round):
+5. Dispatch a fresh Spec Evaluator for each round. For shell compatibility:
 
 ```bash
 "$CLAUDE_AGENT" \
@@ -102,9 +101,7 @@ lost.
 6. Apply accepted spec changes locally in Codex and write `round-N-planner-response.md`
    documenting accepted/rejected concerns with rationale. Repeat autonomously until
    `approve` verdict or `max_spec_rounds` is exhausted. Escalate to the user only
-   in the scenarios enumerated in `planning-protocol.md`'s `Post-Brainstorming
-   Autonomy` exhaustive list (max_spec_rounds exhaustion, critical-contradicts-design,
-   or critical-acceptance-infeasible).
+   under the conditions in [Post-Brainstorming Autonomy](planning-protocol.md#post-brainstorming-autonomy).
    - Rejecting a warning-severity concern requires a `Verification:` block in the
      Rejected Changes entry (see [protocol-quick-ref.md#verification-block](protocol-quick-ref.md#verification-block)).
      Critical concerns cannot be rejected — escalate per the
@@ -116,8 +113,8 @@ For each checkpoint:
 
 1. `"$ENGINE" begin-checkpoint ...`
 2. `"$ENGINE" assemble-context ...`
-3. **Generator dispatch — sub-agent is the default.** Spawn a fresh Codex
-   sub-process to play the Generator role for this checkpoint so the
+3. **Generator dispatch — sub-agent is the default.** Dispatch a fresh Codex
+   agent to play the Generator role for this checkpoint so the
    Orchestrator context stays clean across the run. The sub-process reads
    the same anti-drift envelope the Claude path uses (`context.md`, the
    checkpoint's scope/acceptance/files-of-interest, the relevant
@@ -133,12 +130,10 @@ For each checkpoint:
      Generator sub-process with the prior `evaluation.md` feedback
      injected into the prompt, and lets the new sub-process commit the
      fix. Do NOT re-use the prior Generator session across iterations.
-   - **Dispatch mechanism**: use `peer-invoke.sh --peer codex
+   - **Shell compatibility**: use `peer-invoke.sh --peer codex
      --prompt-file <generator-prompt> --output-file
      <generator-raw-output> --session-id-file <generator-session-file>`
-     for environments where the review-loop skill is installed; a future
-     `codex-agent-invoke.sh` will provide the symmetric wrapper to
-     `claude-agent-invoke.sh`.
+     when the review-loop skill is installed.
    - **Fallback**: if sub-process dispatch is unavailable OR the operator
      has opted into local implementation, the Orchestrator MAY implement
      locally. Record `HARNESS_GENERATOR_MODE=main-session-fallback` in
@@ -146,7 +141,7 @@ For each checkpoint:
      checkpoint's `status.md` so the loss of context isolation is
      visible. Issue #34.
 
-4. After each implementation iteration, invoke Claude for checkpoint evaluation:
+4. Dispatch a fresh checkpoint Evaluator after each implementation iteration and record its real ID. For shell compatibility:
 
 ```bash
 "$CLAUDE_AGENT" \
@@ -156,7 +151,7 @@ For each checkpoint:
   --session-id-file ".harness/$TASK_ID/checkpoints/$CHECKPOINT/iter-$ITER/evaluator-session-id.txt"
 ```
 
-5. Never create `evaluation.md` locally as the Codex Orchestrator. If Claude CLI is unavailable, stop in degraded-mode escalation before `pass-checkpoint`; do not mark the checkpoint passed from same-context self-evaluation.
+5. Never create `evaluation.md` locally as the Codex Orchestrator. If independent dispatch is unavailable, stop in degraded-mode escalation before `pass-checkpoint`; do not mark the checkpoint passed from same-context self-evaluation.
 6. Run `"$ENGINE" pass-checkpoint ...` only after `evaluation.md` has frontmatter `verdict: PASS` and `evaluator-session-id.txt` exists. The engine blocks missing artifacts, non-PASS verdicts, and evaluator session ids reused by prior checkpoints.
 7. Treat `PASS`, `FAIL`, and `REVIEW` exactly as the normal Harness protocol defines.
 
@@ -168,10 +163,10 @@ For each checkpoint:
 
 ## Cross-Model Review
 
-After E2E passes, `review-loop` provides the cross-model quality gate. Configure it with any available peer:
+After E2E passes, `review-loop` provides the cross-model quality gate. Prefer a different model via native dispatch, MCP, or a direct session. For the shell path, configure the peer:
 
 - `peer_reviewer=claude` — Claude reviews Codex's implementation
-- `peer_reviewer=codex` — a second Codex instance reviews (same-model, still useful for fresh context)
+- `peer_reviewer=codex` — verify the actual model differs if this fulfills the cross-model gate
 - `peer_reviewer=gemini` — Gemini reviews
 
 Options:

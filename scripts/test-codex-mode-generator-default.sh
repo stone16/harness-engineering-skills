@@ -51,11 +51,8 @@ assert_not_contains "$codex_mode" "Do not require Codex subagents. Use them only
 
 # ── SKILL.md asserts ──
 
-# Architecture line treats Generator as a sub-agent role for both hosts.
-assert_contains "$skill" "Generator          → sub-agent (Claude or Codex)"
-
-# Anti-drift "fresh Generator + Evaluator per checkpoint" is preserved.
-assert_contains "$skill" "Fresh Generator + Evaluator per checkpoint"
+# Fresh Generator and Evaluator contexts are the default on both hosts.
+assert_contains "$skill" "Use a fresh Generator and Evaluator per checkpoint in Claude Code or Codex."
 
 # The pre-#34 phrasing "(or local in Codex)" is gone — would re-introduce
 # the contradiction between SKILL.md's anti-drift line and codex-mode.md.

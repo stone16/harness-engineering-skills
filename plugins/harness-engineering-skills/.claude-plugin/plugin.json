@@ -1,7 +1,7 @@
 {
   "name": "harness-engineering-skills",
   "version": "1.0.0",
-  "description": "Two Claude Code engineering skills bundled as one plugin: review-loop (cross-LLM iterative code review with Codex or Gemini as peer) and harness (cybernetics-based Planner→Generator→Evaluator→Retro orchestration for complex tasks).",
+  "description": "Two Claude Code skills for a minimal Harness: harness for gated checkpoints and context hygiene, and review-loop for evidence-based cross-model review.",
   "author": {
     "name": "stometa"
   },

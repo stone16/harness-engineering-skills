@@ -1,6 +1,6 @@
 # Review Loop — Synthesis Protocol
 
-How the host agent evaluates peer findings, modifies code, and drives convergence.
+Use this protocol across native agents, MCP, direct model sessions, and shell peers. Pin the reviewed revision and rerun required gates on the final head before declaring READY.
 
 ---
 
@@ -14,7 +14,7 @@ For each peer finding, the host agent evaluates and decides **ACCEPT** or **REJE
 - Finding highlights a real security vulnerability
 - Finding points to a measurable performance issue
 - Finding aligns with project standards (CLAUDE.md, linter rules, conventions)
-- Fix is actionable and within the review scope
+- Fix is actionable and within the review scope. Prefer the smallest change supported by the observed failure or an explicit contract.
 
 ### REJECT when:
 

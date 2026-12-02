@@ -14,13 +14,11 @@ assert_contains() {
   }
 }
 
-assert_contains "$execution_protocol" '8. **cohort partial-PASS escalation** — at least one cohort member exhausted `max_eval_rounds` while peers in the same cohort reached PASS; user must split the failing CP, supply hints + retry, or abort the cohort.'
-assert_contains "$execution_protocol" "These eight scenarios are the only pause points."
+assert_contains "$execution_protocol" 'For cohort partial-PASS, retain successful members and ask for a split, hints and retry, or abort.'
 assert_contains "$execution_protocol" "#### Cohort Execution Loop"
 assert_contains "$execution_protocol" "\$ENGINE begin-cohort --task-id <id> --group <letter>"
 assert_contains "$execution_protocol" "\$ENGINE begin-checkpoint --task-id <id> --checkpoint <NN>"
-assert_contains "$execution_protocol" "parallel dispatch of Generators in a single Agent-tool batch in Claude Code"
-assert_contains "$execution_protocol" '`&`-backgrounded `claude-agent-invoke.sh` calls in Codex'
+assert_contains "$execution_protocol" "Start parallel dispatch of Generators via native agents or backgrounded shell adapters."
 assert_contains "$execution_protocol" 'the GNU-`timeout` precedent at `claude-agent-invoke.sh:88-104`'
 assert_contains "$execution_protocol" '$ENGINE with-commit-lock --task-id <id> -- <command>'
 assert_contains "$execution_protocol" 'If a member'\''s `end-iteration` emits `DRIFT_DETECTED`, forward'

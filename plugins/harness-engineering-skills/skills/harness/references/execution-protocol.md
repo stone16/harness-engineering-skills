@@ -1,41 +1,16 @@
 # Execution Protocol (Session 2)
 
-**Recommended host**: Codex — autonomous execution, Claude CLI as cross-model reviewer.
+Start with the approved spec in a fresh session. Run through the required gates within the authorized scope. Prefer native isolated agent dispatch and use [Codex-hosted execution](codex-mode.md) for shell compatibility.
 
-**Sub-agent dispatch**: In Claude Code use `Agent(subagent_type: "harness-*", ...)`. In Codex, the host implements locally (Generator role) and dispatches review-heavy roles via `claude-agent-invoke.sh`. See [codex-mode.md](codex-mode.md) for Codex-specific details.
+<a id="autonomous-execution-principle"></a>
+<a id="never-pause-to-ask-the-user-about"></a>
+<a id="the-only-scenarios-requiring-human-input-exhaustive-list"></a>
 
-## Autonomous Execution Principle
+## Escalation
 
-**The Harness pipeline is FULLY AUTONOMOUS during execution.** Once the user says "harness continue" or "harness execute", run the entire pipeline to completion without pausing.
-
-### NEVER pause to ask the user about:
-- Whether to proceed to the next checkpoint (just proceed)
-- Whether to invoke `review-loop` (just invoke it)
-- Whether to create a PR (just create it)
-- Whether to run retro (just run it)
-- Whether to spawn a Generator or Evaluator (just spawn them)
-- Whether to run full-verify (just run it)
-- Checkpoint transition confirmations of any kind
-- "Should I continue?" or "Ready for the next step?" questions
-
-### The ONLY scenarios requiring human input (exhaustive list):
-1. **REVIEW verdict with `auto_resolvable=false`** — spec ambiguity, architectural trade-off, or security concern
-2. **FAIL verdict after `max_eval_rounds` exhausted** — Generator cannot fix the issue
-3. **E2E failure after max retries** — cross-checkpoint integration broken
-4. **Task discovery with multiple matches** — user must choose which task
-5. **Degraded mode confirmation** — continuing in same session as planning
-6. **Full-verify failure after `max_verify_rounds` exhausted** — all checks still failing
-7. **`PR_HANDOFF_OK` manual PR path** — `$ENGINE create-pr` could not create the
-   PR because `autonomous_pr=false`; user/operator must create the PR from
-   `.harness/<task-id>/pr-handoff.md`, then provide the real PR URL for
-   `$ENGINE pass-pr --pr-url <url>`
-8. **cohort partial-PASS escalation** — at least one cohort member exhausted `max_eval_rounds` while peers in the same cohort reached PASS; user must split the failing CP, supply hints + retry, or abort the cohort.
-
-`PR_HANDOFF_OK` is the only PR-creation human-input path. Do not bypass
-`$ENGINE create-pr` by routing normal execution through `ship`,
-`superpowers:finishing-a-development-branch`, or direct `gh pr create`.
-
-These eight scenarios are the only pause points. **Everything else is autonomous.** Phase transitions, skill invocations, sub-agent spawning, review-loop execution — all happen automatically. The engine's phase gates enforce correctness.
+- Ask the user to resolve ambiguous task discovery, execution in the planning session, or `REVIEW` with `auto_resolvable=false`.
+- Escalate exhausted checkpoint, E2E, or full-verify retries. For cohort partial-PASS, retain successful members and ask for a split, hints and retry, or abort.
+- Follow the `PR_HANDOFF_OK` path when `autonomous_pr=false`. Keep the publication boundary set by the user and use the engine's PR commands where authorized.
 
 ## Testing Strategy (By Checkpoint Type)
 
@@ -108,12 +83,11 @@ One match → load. Multiple → ask user. None → inform user.
       → Evaluator receives ONLY: this checkpoint's spec + git diff + output-summary
         (NOT full spec, NOT prior checkpoints)
       → Diff source: git diff baseline_sha..HEAD (iter 1) or previous end_sha..HEAD (iter 2+)
-      → In Codex-hosted execution, this means invoking `claude-agent-invoke.sh`; do not hand-write
-        `evaluation.md` locally as the Orchestrator.
+      → Use an independent evaluator to write `evaluation.md`.
    h. Evaluator → evaluation.md + evidence/
       → `evaluation.md` MUST include frontmatter `verdict: PASS|FAIL|REVIEW`
-      → In Codex-hosted execution, `claude-agent-invoke.sh` MUST write
-        `evaluator-session-id.txt`; this is the proof that a separate Evaluator agent ran.
+      → Record the actual evaluator session ID in `evaluator-session-id.txt`. The shell
+        adapter writes it through `--session-id-file`.
       → The evaluator MUST read `.harness/config.json` and the checkpoint spec, and apply the
         stricter of the configured coverage threshold and any spec-specific threshold.
    i. VERDICT:
@@ -149,8 +123,7 @@ One match → load. Multiple → ask user. None → inform user.
    b. For each cohort member, run
       `$ENGINE begin-checkpoint --task-id <id> --checkpoint <NN>` so the
       member has its own `baseline_sha`, checkpoint directory, and abort target.
-   c. Start parallel dispatch of Generators in a single Agent-tool batch in Claude Code,
-      or as `&`-backgrounded `claude-agent-invoke.sh` calls in Codex.
+   c. Start parallel dispatch of Generators via native agents or backgrounded shell adapters.
       Each Generator receives only its checkpoint context, writes its
       own `output-summary.md`, and uses a per-Generator timeout reusing
       the GNU-`timeout` precedent at `claude-agent-invoke.sh:88-104`
@@ -192,7 +165,9 @@ One match → load. Multiple → ask user. None → inform user.
 
 5. Cross-model review (ENFORCED by engine phase gate — execute automatically, do NOT ask user):
    → If cross_model_review=true (default):
-     → Directly invoke `review-loop` with scope: branch (no confirmation needed)
+     → Run the `review-loop` protocol on the branch diff with a different model.
+       Prefer native dispatch, MCP, or a direct session. Use the shell workflow
+       when CLI compatibility is needed.
      → When Codex is the host, set cross_model_peer=claude for true cross-model review
      → Default mode: read_only=false (peer finds issues, host fixes, iterate to consensus)
      → review-loop produces .review-loop/<session>/summary.md + rounds.json
@@ -389,8 +364,8 @@ When Generator encounters conflicting rules:
 | Dependency | Used By | Purpose |
 |-----------|---------|---------|
 | `superpowers` plugin | Generator, Orchestrator | TDD (preloaded), verification-before-completion, systematic-debugging, brainstorming in Claude Code |
-| `sto` plugin (this skill) | Orchestrator | `review-loop` in Claude Code |
-| `claude` CLI | Codex-hosted Orchestrator | Sub-agent roles + optional `review-loop --peer claude` |
+| `harness-engineering-skills` plugin | Orchestrator | `review-loop` protocol |
+| `claude` CLI (shell compatibility only) | Codex-hosted Orchestrator | Claude-backed role dispatch and optional Claude peer review |
 
 **Optional (enhanced capabilities):**
 
@@ -398,7 +373,6 @@ When Generator encounters conflicting rules:
 |-----------|----------|
 | `agent-browser` / `gstack` | Evaluator skips browser checks |
 | `qa-only` (gstack) | Evaluator uses manual test runs for frontend Tier 1 |
-| `ship` (gstack) | Orchestrator creates PR manually via `gh pr create` |
 
 ## Agent Files
 

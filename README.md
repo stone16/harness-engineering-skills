@@ -2,7 +2,7 @@
 
 # Harness Engineering Skills
 
-Stometa's public curated Claude Code skillset — a small, opinionated set of skills we use ourselves, published periodically.
+Stometa's public curated Claude Code skillset.
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Claude Code](https://img.shields.io/badge/Claude_Code-Plugin-blueviolet)](https://claude.ai/claude-code)
@@ -11,24 +11,14 @@ Stometa's public curated Claude Code skillset — a small, opinionated set of sk
 
 ## At a glance
 
-**What it is**: A Claude Code plugin with two engineering skills — `review-loop` (cross-model code review) and `harness` (multi-agent task orchestration). This repository is their public canonical source; changes are reviewed and released here.
-
-**What it does**: Coordinates a Plan → Generate → Evaluate → Retro pipeline with isolated planning and execution sessions, a fresh evaluator context per checkpoint, engine-enforced gates, and independent peer review.
-
-**What problems it solves**:
-
-| Failure mode | How it shows up | What Harness does |
-|---|---|---|
-| **Context drift** | Planning, coding, and review share one growing context — the model drifts further with each turn | Two-session split + fresh sub-agent per checkpoint (eigenbehavior reset) |
-| **Self-certification** | The LLM that wrote the code also judges whether it passes | Engine script rejects any `pass-checkpoint` where the evaluator session id matches a prior checkpoint in the same task |
-| **Echo-chamber review** | The same model reviews its own work and misses its own blind spots | Choose a different model for independent review and use a fresh session for final approval |
+The `harness-engineering-skills` plugin ships two workflows. Use `harness` for gated implementation and `review-loop` for independent peer review.
 
 ## Minimal Harness
 
 As models become stronger, keep the Harness focused on three jobs.
 
 1. **Deterministic gates.** Run tests, builds, contract checks, and checks for explicit red lines such as scope or security constraints. Record the commands and results, and block advancement when a required gate fails.
-2. **Cross-model review.** Give a different model a fresh context, the exact diff or commit, and the acceptance criteria. Require findings with a location, impact, and evidence. Record how each finding was resolved, then ask a fresh reviewer to assess the final commit. Use the repository's [review prompt](plugins/harness-engineering-skills/skills/review-loop/references/prompt-templates.md) and [synthesis protocol](plugins/harness-engineering-skills/skills/review-loop/references/synthesis-protocol.md).
+2. **Cross-model review.** Give a different model a fresh context, the exact diff or commit, and the acceptance criteria. Require findings with a location, impact, and evidence. Record how each finding was resolved. Ask a fresh reviewer to assess the final commit, and mark it READY once the required gates pass and no blockers remain. Require evidence of a current need before adding complexity. Use the repository's [review prompt](plugins/harness-engineering-skills/skills/review-loop/references/prompt-templates.md) and [synthesis protocol](plugins/harness-engineering-skills/skills/review-loop/references/synthesis-protocol.md).
 3. **Context hygiene.** Start with a short “Where things live” table in the project's `AGENTS.md`. Point agents to canonical paths, rules, and verification commands. Update the map when those change, and keep planning, implementation, and review in separate contexts to limit drift.
 
 Prefer host-native multi-agent orchestration when it can dispatch the intended reviewer model in a fresh context. Use MCP when it can connect to an independent reviewer, or hand the same review brief to a different model directly. Native orchestration and MCP reduce the need to maintain local CLI flags, timeouts, and provider configuration across hosts. Each path still needs the review evidence and final verdict.
@@ -49,7 +39,7 @@ flowchart TB
     subgraph E["② Execute  ·  Session 2 (one fresh sub-agent per checkpoint)"]
         direction TB
         GN["Generator\nfresh sub-agent"] <-->|"implement ↔ verify"| EV["Evaluator\nfresh sub-agent"]
-        EV -->|"all CPs pass"| RL["Cross-model peer review\nCodex ∣ Gemini"]
+        EV -->|"all CPs pass"| RL["Cross-model peer review\nindependent model"]
     end
 
     PR[/"Open PR"/]
@@ -73,9 +63,9 @@ The model running each role is decoupled from the model hosting the session — 
 | Role | Who plays it | Notes |
 |---|---|---|
 | **Orchestrator host** (Session 1 + 2) | Claude Code CLI **or** Codex CLI | Symmetric. Recommended split: Claude Code for Session 1, Codex for Session 2. |
-| **Spec Evaluator** | Claude (sub-agent or via `claude-agent-invoke.sh`) | Stable across hosts. |
+| **Spec Evaluator** | Fresh spec reviewer | Prefer native dispatch. The shell adapter runs Claude. |
 | **Generator** | Active host LLM (Claude or Codex) | Inherits the host. |
-| **Evaluator / E2E / Retro** | Claude (sub-agent or via `claude-agent-invoke.sh`) | Engine rejects same-context self-evaluation. |
+| **Evaluator / E2E / Retro** | Isolated agent | The checkpoint gate verifies evaluator session evidence. |
 | **`review-loop` peer** (cross-model gate) | Different reviewer model | The bundled shell path accepts `codex`, `claude`, or `gemini` and can fall back to another installed CLI. Verify the actual reviewer model. |
 
 ## What makes Harness different
@@ -171,7 +161,7 @@ Pick the cross-model peer once in `.harness/config.json`:
 { "cross_model_review": true, "cross_model_peer": "gemini" }
 ```
 
-`harness` will not let `pass-checkpoint`, `pass-e2e`, `pass-review-loop`, or `pass-full-verify` succeed unless the corresponding artifacts exist with the right verdict — the engine is the gatekeeper, not the LLM.
+`harness` will not let `pass-checkpoint`, `pass-e2e`, `pass-review-loop`, or `pass-full-verify` succeed unless the corresponding artifacts exist with the right verdict.
 
 ## License
 

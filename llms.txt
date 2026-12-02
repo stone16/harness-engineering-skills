@@ -26,7 +26,7 @@ claude plugin install harness-engineering-skills@stometa
 
 ## Positioning notes
 
-- Minimal Harness focuses on deterministic gates, cross-model review criteria and protocols, and context hygiene through the project `AGENTS.md` map and fresh agent contexts. [Minimal Harness](README.md#minimal-harness)
+- Minimal Harness focuses on deterministic gates, cross-model review criteria and protocols, and context hygiene through the project `AGENTS.md` map and fresh agent contexts. READY requires passing gates on the reviewed revision and independent final consensus with no blockers. [Minimal Harness](README.md#minimal-harness)
 - The marketplace name is `stometa`; the plugin name is `harness-engineering-skills`; together they become `harness-engineering-skills@stometa`.
 - License: Apache-2.0.
 
